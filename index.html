@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Echo Mic: Family Voices</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* slate-50 */
+            touch-action: none; /* Prevent scrolling during hold-to-talk */
+            overflow: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .font-display {
+            font-family: 'Fredoka', sans-serif;
+        }
+
+        /* Flashcard Styling */
+        .flashcard {
+            background: linear-gradient(145deg, #ffffff, #f1f5f9);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* Mic Button Pulse Animation */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+            70% { transform: scale(1.2); box-shadow: 0 0 0 30px rgba(59, 130, 246, 0); }
+            100% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+
+        .mic-btn-active .pulse-layer {
+            animation: pulse-ring 1s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+            opacity: 1 !important;
+        }
+
+        .mic-btn {
+            transition: transform 0.1s, background-color 0.2s;
+        }
+        
+        .mic-btn:active, .mic-btn-active .mic-core {
+            transform: scale(0.9);
+            background-color: #2563eb; /* blue-600 */
+        }
+
+        /* Star Bounce Animation */
+        @keyframes star-bounce {
+            0% { transform: scale(0) translateY(0) rotate(-15deg); opacity: 0; }
+            40% { transform: scale(1.2) translateY(-40px) rotate(10deg); opacity: 1; }
+            60% { transform: scale(0.9) translateY(-20px) rotate(-5deg); opacity: 1; }
+            80% { transform: scale(1.1) translateY(-30px) rotate(5deg); opacity: 1; }
+            100% { transform: scale(1) translateY(-25px) rotate(0deg); opacity: 0; }
+        }
+
+        .star {
+            position: absolute;
+            color: #fbbf24; /* amber-400 */
+            filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.8));
+            opacity: 0;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        .animate-star-1 { animation: star-bounce 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards; }
+        .animate-star-2 { animation: star-bounce 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) 0.15s forwards; }
+        .animate-star-3 { animation: star-bounce 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) 0.3s forwards; }
+
+        /* Error Shake Animation */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-8px); }
+            50% { transform: translateX(8px); }
+            75% { transform: translateX(-8px); }
+        }
+        .shake-error {
+            animation: shake 0.4s ease-in-out;
+        }
+
+        /* Audio Player indicator */
+        @keyframes soundwave {
+            0%, 100% { height: 4px; }
+            50% { height: 16px; }
+        }
+        .playing-audio .wave-bar { animation: soundwave 0.6s infinite ease-in-out; }
+        .playing-audio .wave-bar:nth-child(2) { animation-delay: 0.1s; }
+        .playing-audio .wave-bar:nth-child(3) { animation-delay: 0.2s; }
+    </style>
+</head>
+<body class="h-screen w-full flex flex-col">
+
+    <header class="w-full p-4 flex items-center justify-between bg-white shadow-sm z-10 shrink-0">
+        <div class="flex items-center gap-2 text-blue-600">
+            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M7 4a3 3 0 016 0v4a3 3 0 11-6 0V4zm4 10.93A7.001 7.001 0 0017 8a1 1 0 10-2 0A5 5 0 015 8a1 1 0 00-2 0 7.001 7.001 0 006 6.93V17H6a1 1 0 100 2h8a1 1 0 100-2h-3v-2.07z" clip-rule="evenodd"></path></svg>
+            <h1 class="font-display font-bold text-xl tracking-wide">Echo Mic</h1>
+        </div>
+        <div class="flex gap-1" id="progress-dots">
+            <!-- Populated by JS -->
+        </div>
+    </header>
+
+    <main class="flex-1 w-full max-w-md mx-auto flex flex-col items-center justify-center p-4 relative">
+        
+        <!-- Flashcard -->
+        <div id="flashcard" class="flashcard w-full max-w-[280px] aspect-[4/5] rounded-3xl flex flex-col items-center justify-center p-6 relative mb-8 z-10 border-4 border-white">
+            
+            <!-- Master Audio Replay Button -->
+            <button id="btn-replay" class="absolute top-4 right-4 w-10 h-10 bg-slate-100 hover:bg-slate-200 text-slate-500 rounded-full flex items-center justify-center transition-colors shadow-inner group">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M9.383 3.076A1 1 0 0110 4v12a1 1 0 01-1.707.707L4.586 13H2a1 1 0 01-1-1V8a1 1 0 011-1h2.586l3.707-3.707a1 1 0 011.09-.217zM14.657 2.929a1 1 0 011.414 0A9.972 9.972 0 0119 10a9.972 9.972 0 01-2.929 7.071 1 1 0 01-1.414-1.414A7.971 7.971 0 0017 10c0-2.21-.894-4.208-2.343-5.657a1 1 0 010-1.414zm-2.829 2.828a1 1 0 011.415 0A5.983 5.983 0 0115 10a5.984 5.984 0 01-1.757 4.243 1 1 0 01-1.415-1.415A3.984 3.984 0 0013 10a3.983 3.983 0 00-1.172-2.828 1 1 0 010-1.415z" clip-rule="evenodd"></path></svg>
+                <div class="absolute -bottom-6 flex gap-0.5 hidden group-[.playing-audio]:flex">
+                    <div class="wave-bar w-1 bg-blue-400 rounded-full"></div>
+                    <div class="wave-bar w-1 bg-blue-400 rounded-full"></div>
+                    <div class="wave-bar w-1 bg-blue-400 rounded-full"></div>
+                </div>
+            </button>
+
+            <!-- Visual Subject -->
+            <div id="card-image" class="text-8xl md:text-9xl mb-6 filter drop-shadow-md">
+                👴🏼
+            </div>
+            
+            <!-- Text Target -->
+            <h2 id="card-word" class="font-display text-3xl md:text-4xl text-slate-800 font-bold tracking-wide capitalize text-center">
+                Grandfather
+            </h2>
+        </div>
+
+        <!-- Feedback & Status Area -->
+        <div class="h-12 flex items-center justify-center mb-4 w-full px-4 text-center">
+            <p id="status-text" class="text-slate-500 font-medium text-sm md:text-base">Tap speaker to listen. Hold mic to speak.</p>
+        </div>
+
+        <!-- Microphone Button Area -->
+        <div class="relative w-32 h-32 flex items-center justify-center" id="mic-container">
+            
+            <!-- Pulsing Background Layer -->
+            <div class="pulse-layer absolute inset-0 bg-blue-500 rounded-full opacity-0 pointer-events-none"></div>
+            
+            <!-- Core Interactive Button -->
+            <button id="btn-mic" class="mic-core relative w-24 h-24 bg-blue-500 rounded-full flex items-center justify-center shadow-[0_10px_20px_rgba(59,130,246,0.4)] border-4 border-white text-white touch-none z-10 disabled:opacity-50 disabled:cursor-not-allowed">
+                <svg class="w-10 h-10" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M7 4a3 3 0 016 0v4a3 3 0 11-6 0V4zm4 10.93A7.001 7.001 0 0017 8a1 1 0 10-2 0A5 5 0 015 8a1 1 0 00-2 0 7.001 7.001 0 006 6.93V17H6a1 1 0 100 2h8a1 1 0 100-2h-3v-2.07z" clip-rule="evenodd"></path></svg>
+            </button>
+            
+            <!-- Hold Instruction Tooltip -->
+            <div id="hold-tooltip" class="absolute -top-10 bg-slate-800 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-md whitespace-nowrap opacity-0 transition-opacity pointer-events-none">
+                Hold to speak
+                <div class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-slate-800 rotate-45"></div>
+            </div>
+        </div>
+
+        <!-- Star Animation Container (Overlay) -->
+        <div id="star-container" class="absolute top-1/3 left-1/2 -translate-x-1/2 w-full h-full flex justify-center pointer-events-none z-50">
+            <!-- Stars injected via JS -->
+        </div>
+
+    </main>
+
+    <!-- API Error Modal -->
+    <div id="error-modal" class="fixed inset-0 bg-slate-900/90 z-50 hidden items-center justify-center p-6 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl p-6 md:p-8 max-w-sm w-full text-center shadow-2xl">
+            <div class="w-16 h-16 bg-red-100 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+            </div>
+            <h2 class="text-xl font-display font-bold text-slate-800 mb-2">Microphone Required</h2>
+            <p class="text-slate-500 mb-6 text-sm">Please allow microphone permissions to practice pronunciation, or use a supported browser (Chrome/Edge/Safari).</p>
+            <button onclick="document.getElementById('error-modal').classList.add('hidden')" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-3 px-6 rounded-xl transition-colors">Close</button>
+        </div>
+    </div>
+
+    <!-- Completion Modal -->
+    <div id="completion-modal" class="fixed inset-0 bg-blue-900/90 z-50 hidden items-center justify-center p-6 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl transform scale-95 transition-transform duration-300" id="completion-content">
+            <div class="text-6xl mb-4">🎉</div>
+            <h2 class="text-3xl font-display font-bold text-slate-800 mb-2">Great Job!</h2>
+            <p class="text-slate-500 mb-8">You pronounced all family words perfectly.</p>
+            <button onclick="location.reload()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-6 rounded-2xl transition-colors shadow-lg shadow-blue-500/30 text-lg">
+                Play Again
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- GAME DATA ---
+        const vocabData = [
+            { word: "grandfather", emoji: "👴🏼", bg: "bg-amber-100" },
+            { word: "grandmother", emoji: "👵🏼", bg: "bg-rose-100" },
+            { word: "father", emoji: "👨🏽", bg: "bg-blue-100" },
+            { word: "mother", emoji: "👩🏽", bg: "bg-purple-100" },
+            { word: "son", emoji: "👦🏽", bg: "bg-sky-100" },
+            { word: "daughter", emoji: "👧🏽", bg: "bg-pink-100" }
+        ];
+
+        // --- STATE VARIABLES ---
+        let currentIndex = 0;
+        let isRecording = false;
+        let isAnimating = false;
+        let hasSpokenPrompt = false;
+
+        // --- DOM ELEMENTS ---
+        const flashcard = document.getElementById('flashcard');
+        const cardImage = document.getElementById('card-image');
+        const cardWord = document.getElementById('card-word');
+        const btnMic = document.getElementById('btn-mic');
+        const micContainer = document.getElementById('mic-container');
+        const statusText = document.getElementById('status-text');
+        const btnReplay = document.getElementById('btn-replay');
+        const progressDots = document.getElementById('progress-dots');
+        const starContainer = document.getElementById('star-container');
+        const errorModal = document.getElementById('error-modal');
+        const holdTooltip = document.getElementById('hold-tooltip');
+
+        // --- WEB SPEECH & AUDIO SETUP ---
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition = null;
+        let audioCtx = null;
+        let synth = window.speechSynthesis;
+        let voice = null;
+
+        function init() {
+            renderProgress();
+            loadWord(currentIndex);
+
+            // Speech Recognition Setup
+            if (SpeechRecognition) {
+                recognition = new SpeechRecognition();
+                recognition.continuous = false;
+                recognition.interimResults = false;
+                recognition.lang = 'en-US';
+
+                recognition.onstart = () => {
+                    isRecording = true;
+                    micContainer.classList.add('mic-btn-active');
+                    statusText.innerHTML = `<span class="text-blue-600 font-bold">Listening...</span>`;
+                    holdTooltip.style.opacity = '0';
+                };
+
+                recognition.onresult = (event) => {
+                    const transcript = event.results[0][0].transcript;
+                    checkPronunciation(transcript);
+                };
+
+                recognition.onerror = (event) => {
+                    console.error("Speech Rec Error:", event.error);
+                    stopMicVisuals();
+                    if(event.error === 'not-allowed') {
+                        errorModal.classList.remove('hidden');
+                        errorModal.classList.add('flex');
+                    } else if (event.error === 'no-speech') {
+                        statusText.innerHTML = `<span class="text-slate-500">Didn't hear anything. Hold mic to try again.</span>`;
+                    }
+                };
+
+                recognition.onend = () => {
+                    stopMicVisuals();
+                };
+
+            } else {
+                // Browser doesn't support Web Speech API
+                btnMic.disabled = true;
+                errorModal.classList.remove('hidden');
+                errorModal.classList.add('flex');
+                statusText.innerText = "Speech recognition unavailable.";
+            }
+
+            // Text-to-Speech Setup
+            const populateVoices = () => {
+                const voices = synth.getVoices();
+                voice = voices.find(v => v.lang.startsWith('en-US') && v.name.includes('Google')) || 
+                        voices.find(v => v.lang.startsWith('en-US')) || 
+                        voices.find(v => v.lang.startsWith('en'));
+            };
+            populateVoices();
+            if (speechSynthesis.onvoiceschanged !== undefined) {
+                speechSynthesis.onvoiceschanged = populateVoices;
+            }
+
+            // Event Listeners
+            btnReplay.addEventListener('click', playPrompt);
+            
+            // Pointer events for Hold-to-Talk (supports mouse and touch)
+            btnMic.addEventListener('pointerdown', startMic);
+            btnMic.addEventListener('pointerup', stopMic);
+            btnMic.addEventListener('pointerleave', stopMic); // In case user drags off
+            btnMic.addEventListener('contextmenu', e => e.preventDefault()); // Prevent right click
+            
+            // Hint tooltip
+            setTimeout(() => {
+                if(!hasSpokenPrompt && currentIndex === 0) holdTooltip.style.opacity = '1';
+            }, 2000);
+        }
+
+        function renderProgress() {
+            progressDots.innerHTML = '';
+            vocabData.forEach((_, index) => {
+                const dot = document.createElement('div');
+                dot.className = `w-2.5 h-2.5 rounded-full transition-colors ${index < currentIndex ? 'bg-blue-500' : index === currentIndex ? 'bg-blue-300 scale-125' : 'bg-slate-200'}`;
+                progressDots.appendChild(dot);
+            });
+        }
+
+        function loadWord(index) {
+            if (index >= vocabData.length) {
+                showCompletion();
+                return;
+            }
+            
+            const data = vocabData[index];
+            cardImage.innerText = data.emoji;
+            cardWord.innerText = data.word;
+            
+            // Subtle card entrance animation
+            flashcard.style.transform = 'scale(0.95)';
+            flashcard.style.opacity = '0';
+            setTimeout(() => {
+                flashcard.style.transform = 'scale(1)';
+                flashcard.style.opacity = '1';
+                
+                // Auto play prompt for the new word
+                setTimeout(playPrompt, 400);
+            }, 50);
+
+            statusText.innerHTML = "Listen closely, then hold the mic to repeat.";
+            renderProgress();
+        }
+
+        function playPrompt() {
+            if (synth.speaking || isRecording || isAnimating) return;
+            hasSpokenPrompt = true;
+            holdTooltip.style.opacity = '0';
+
+            const currentWord = vocabData[currentIndex].word;
+            const text = `${currentWord}. Listen and repeat.`;
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            if (voice) utterance.voice = voice;
+            utterance.rate = 0.85; // Slightly slower for clarity
+            
+            utterance.onstart = () => {
+                btnReplay.classList.add('playing-audio');
+                btnReplay.classList.add('text-blue-500');
+            };
+            
+            utterance.onend = () => {
+                btnReplay.classList.remove('playing-audio');
+                btnReplay.classList.remove('text-blue-500');
+                if (currentIndex === 0 && !isRecording) {
+                    holdTooltip.style.opacity = '1';
+                }
+            };
+            
+            synth.speak(utterance);
+        }
+
+        function startMic(e) {
+            if (e) e.preventDefault(); // Prevent text selection/magnifier on mobile
+            if (!recognition || isAnimating) return;
+            
+            holdTooltip.style.opacity = '0';
+            synth.cancel(); // Stop any playing audio
+            btnReplay.classList.remove('playing-audio', 'text-blue-500');
+
+            try {
+                recognition.start();
+            } catch (err) {
+                // Ignore if already started
+            }
+        }
+
+        function stopMic(e) {
+            if (e) e.preventDefault();
+            if (!recognition || !isRecording) return;
+            
+            try {
+                recognition.stop();
+            } catch(err) {
+                // Ignore
+            }
+        }
+
+        function stopMicVisuals() {
+            isRecording = false;
+            micContainer.classList.remove('mic-btn-active');
+            if(statusText.innerText.includes("Listening")) {
+                statusText.innerHTML = `<span class="text-slate-500">Processing...</span>`;
+            }
+        }
+
+        function checkPronunciation(transcript) {
+            const targetWord = vocabData[currentIndex].word.toLowerCase();
+            // Clean up transcript: remove punctuation and lowercase
+            const spokenClean = transcript.replace(/[.,!?]/g, '').toLowerCase().trim();
+            
+            console.log(`Heard: "${spokenClean}", Target: "${targetWord}"`);
+
+            if (spokenClean === targetWord || spokenClean.includes(targetWord)) {
+                handleSuccess();
+            } else {
+                handleError(spokenClean);
+            }
+        }
+
+        function handleSuccess() {
+            isAnimating = true;
+            statusText.innerHTML = `<span class="text-green-600 font-bold text-lg">Perfect!</span>`;
+            
+            playSuccessChime();
+            showStars();
+
+            setTimeout(() => {
+                currentIndex++;
+                isAnimating = false;
+                loadWord(currentIndex);
+            }, 2000);
+        }
+
+        function handleError(heardText) {
+            statusText.innerHTML = `<span class="text-red-500 font-medium">Heard: "${heardText}". Try again!</span>`;
+            
+            flashcard.classList.add('shake-error');
+            setTimeout(() => flashcard.classList.remove('shake-error'), 400);
+        }
+
+        function playSuccessChime() {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if(!audioCtx) audioCtx = new AudioContext();
+            
+            // Resume context if suspended (browser autoplay policy)
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const notes = [523.25, 659.25, 783.99]; // C5, E5, G5
+            
+            notes.forEach((freq, i) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                
+                osc.frequency.value = freq;
+                osc.type = 'sine'; // Smooth bell-like tone
+                
+                const startTime = audioCtx.currentTime + i * 0.15;
+                
+                gain.gain.setValueAtTime(0, startTime);
+                gain.gain.linearRampToValueAtTime(0.3, startTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.3);
+                
+                osc.start(startTime);
+                osc.stop(startTime + 0.3);
+            });
+        }
+
+        function showStars() {
+            starContainer.innerHTML = '';
+            
+            // Create 3 SVG stars
+            for(let i = 1; i <= 3; i++) {
+                const star = document.createElement('div');
+                star.className = `star animate-star-${i}`;
+                // Phosphor Icon Star (Filled)
+                star.innerHTML = `<svg width="64" height="64" fill="currentColor" viewBox="0 0 256 256"><path d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z"></path></svg>`;
+                
+                // Position slightly spread out
+                star.style.left = `calc(50% - 32px + ${(i-2) * 50}px)`;
+                
+                starContainer.appendChild(star);
+            }
+        }
+
+        function showCompletion() {
+            const modal = document.getElementById('completion-modal');
+            const content = document.getElementById('completion-content');
+            
+            statusText.innerText = "Complete!";
+            
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            
+            setTimeout(() => {
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+            }, 10);
+            
+            playSuccessChime(); // Extra chime for winning
+        }
+
+        // Start App
+        window.onload = init;
+
+    </script>
+</body>
+</html>
